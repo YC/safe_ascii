@@ -157,12 +157,13 @@ pub fn map_to_escape(c: u8) -> String {
 /// assert_eq!(safe_ascii::map_suppress('a' as u8), "a");
 /// assert_eq!(safe_ascii::map_suppress('0' as u8), "0");
 /// assert_eq!(safe_ascii::map_suppress('~' as u8), "~");
+/// assert_eq!(safe_ascii::map_suppress(' ' as u8), " ");
 /// ```
 // Map to escape sequence form
 #[must_use]
 pub fn map_suppress(c: u8) -> String {
     match c {
-        33..=126 => (c as char).to_string(), // Printable
+        0x20..=0x7e => (c as char).to_string(), // Printable
         _ => String::new(),
     }
 }
