@@ -46,6 +46,8 @@ impl AsciiMapping {
 
     /// Convert up to `size` bytes of a `u8` slice according to the mapping.
     ///
+    /// If `size` exceeds the slice length, the entire slice is converted.
+    ///
     /// ```
     /// use safe_ascii::AsciiMapping;
     /// let mut exclude: [bool; 256] = [false; 256];
@@ -54,8 +56,9 @@ impl AsciiMapping {
     /// ```
     #[must_use]
     pub fn convert_u8_slice(&self, input: &[u8], size: usize) -> String {
-        input[..size]
+        input
             .iter()
+            .take(size)
             .map(|c| self.mapping[*c as usize].as_ref())
             .collect::<Vec<&str>>()
             .join("")
@@ -175,4 +178,15 @@ fn test_generate_mapping() {
     assert_eq!(mapping.mapping[1], "(SOH)");
     assert_eq!(mapping.mapping[48], "0");
     assert_eq!(mapping.mapping[255], (255 as u8 as char).to_string());
+}
+
+#[test]
+fn convert_u8_slice_clamps_size() {
+    let mapping = AsciiMapping::new(&map_to_mnemonic, [false; 256]);
+    let input = [0, b'A'];
+
+    assert_eq!(mapping.convert_u8_slice(&input, usize::MAX), "(NUL)A");
+    assert_eq!(mapping.convert_u8_slice(&[], 1), "");
+    assert_eq!(mapping.convert_u8_slice(&input, 1), "(NUL)");
+    assert_eq!(mapping.convert_u8_slice(&input, 0), "");
 }
