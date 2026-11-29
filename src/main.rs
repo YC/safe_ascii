@@ -83,7 +83,13 @@ fn try_process<R: Read>(
     mapping: &AsciiMapping,
     truncate: &mut i128,
 ) -> Result<(), io::Error> {
-    if let Err(e) = process(reader, mapping, truncate) {
+    let result = {
+        let stdout = io::stdout();
+        let mut writer = stdout.lock();
+        process(reader, &mut writer, mapping, truncate)
+    };
+
+    if let Err(e) = result {
         if e.kind() == io::ErrorKind::BrokenPipe {
             std::process::exit(141);
         }
@@ -92,15 +98,13 @@ fn try_process<R: Read>(
     Ok(())
 }
 
-/// Read from input reader, perform conversion, and write to stdout.
-fn process<R: Read>(
+/// Read from input reader, perform conversion, and write to output.
+fn process<R: Read, W: Write>(
     reader: &mut R,
+    writer: &mut W,
     mapping: &AsciiMapping,
     truncate: &mut i128,
 ) -> Result<(), io::Error> {
-    let stdout = io::stdout();
-    let mut handle = stdout.lock();
-
     let mut buf: [u8; BLOCK_SIZE] = [0; BLOCK_SIZE];
     let mut converter = BlockConverter::new(BLOCK_SIZE, mapping);
 
@@ -117,19 +121,19 @@ fn process<R: Read>(
 
         if *truncate < 0 {
             // No truncate limit
-            handle.write_all(converter.convert(&buf[..n]))?;
-            handle.flush()?;
+            writer.write_all(converter.convert(&buf[..n]))?;
+            writer.flush()?;
         } else if *truncate > n as i128 {
             // Won't reach limit in this block
-            handle.write_all(converter.convert(&buf[..n]))?;
+            writer.write_all(converter.convert(&buf[..n]))?;
             *truncate -= n as i128;
-            handle.flush()?;
+            writer.flush()?;
         } else {
             // Will reach limit within this block
             #[allow(clippy::cast_sign_loss)]
-            handle.write_all(converter.convert(&buf[..*truncate as usize]))?;
+            writer.write_all(converter.convert(&buf[..*truncate as usize]))?;
             *truncate = 0;
-            handle.flush()?;
+            writer.flush()?;
             break;
         }
     }
