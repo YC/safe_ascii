@@ -75,6 +75,15 @@ fn truncation() {
 }
 
 #[test]
+fn no_truncation_with_minus_one() {
+    for option in ["-t", "--truncate"] {
+        let output = run_with_input(&[option, "-1"], &[0, 48, 48]);
+        assert_eq!(output.status.code(), Some(0), "{option}");
+        assert_eq!(output.stdout, b"(NUL)00", "{option}");
+    }
+}
+
+#[test]
 fn mode_escape() {
     let output = run_with_input(&["-m", "escape"], &[0, 48]);
     assert_eq!(0, output.status.code().unwrap());

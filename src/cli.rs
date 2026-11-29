@@ -35,6 +35,7 @@ pub(super) struct Args {
         value_name = "truncate-length",
         long_help = "Length (bytes) to truncate at, -1 represents no truncation.",
         num_args(1),
+        allow_negative_numbers = true,
         default_value_t = -1
     )]
     pub(super) truncate: i128,
