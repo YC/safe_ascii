@@ -1,5 +1,5 @@
 use std::{
-    io::Write,
+    io::{self, Write},
     process::{Command, Output, Stdio},
 };
 
@@ -13,8 +13,22 @@ fn run_with_input(args: &[&str], input: &[u8]) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    process.stdin.as_mut().unwrap().write_all(input).unwrap();
-    process.wait_with_output().unwrap()
+
+    // Write input while reading output to avoid pipe deadlocks.
+    // https://doc.rust-lang.org/std/process/index.html#handling-io
+    let mut stdin = process.stdin.take().unwrap();
+    let input = input.to_vec();
+    let writer = std::thread::spawn(move || stdin.write_all(&input));
+
+    let output = process.wait_with_output().unwrap();
+    match writer.join().unwrap() {
+        Ok(()) => {}
+        // A successful truncation can close stdin before the write completes.
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe && output.status.success() => {}
+        Err(error) => panic!("failed to write child stdin: {error}"),
+    }
+
+    output
 }
 
 // Compares output of stdin and file inputs
@@ -28,16 +42,7 @@ fn stdin_direct() {
 
     // safe-ascii -t 1000 < ./safe-ascii
     let file = std::fs::read(PROGRAM_PATH).unwrap();
-    // https://stackoverflow.com/a/49597789
-    let mut stdin_process = Command::new(PROGRAM_PATH)
-        .args(["-t", "1000"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let stdin = stdin_process.stdin.as_mut().unwrap();
-    stdin.write_all(&file[0..1000]).unwrap();
-    let stdin_output = stdin_process.wait_with_output().unwrap();
+    let stdin_output = run_with_input(&["-t", "1000"], &file[0..1000]);
 
     assert_eq!(0, file_output.status.code().unwrap());
     assert_eq!(0, stdin_output.status.code().unwrap());
@@ -205,6 +210,22 @@ fn truncation_spans_buffer_boundary() {
     assert_eq!(0, output.status.code().unwrap());
     // Each byte becomes \xNN (4 chars)
     assert_eq!(output.stdout.len(), 17000 * 4);
+}
+
+#[test]
+fn large_input_and_output() {
+    let input = vec![b'A'; 2 * 1024 * 1024];
+    let output = run_with_input(&["-m", "escape"], &input);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.stdout, b"\\x41".repeat(input.len()));
+}
+
+#[test]
+fn truncation_closes_stdin_early() {
+    let input = vec![b'A'; 2 * 1024 * 1024];
+    let output = run_with_input(&["-t", "1"], &input);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.stdout, b"A");
 }
 
 #[test]
