@@ -37,10 +37,10 @@ impl AsciiMapping {
     /// use safe_ascii::AsciiMapping;
     /// let mut exclude: [bool; 256] = [false; 256];
     /// let mapping = AsciiMapping::new(&safe_ascii::map_to_mnemonic, exclude);
-    /// assert_eq!(mapping.convert_u8(0).as_ref(), b"(NUL)");
+    /// assert_eq!(mapping.convert_u8(0), b"(NUL)");
     /// ```
     #[must_use]
-    pub fn convert_u8(&self, input: u8) -> &Box<[u8]> {
+    pub fn convert_u8(&self, input: u8) -> &[u8] {
         &self.mapping[input as usize]
     }
 
