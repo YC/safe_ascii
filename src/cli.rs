@@ -1,5 +1,5 @@
 use clap::Parser;
-use std::error;
+use std::{error, path::PathBuf};
 
 /// Mode of conversion/suppression.
 #[derive(clap::ValueEnum, Clone)]
@@ -60,7 +60,7 @@ pub(super) struct Args {
         long_help = "A list of files to process.
 Use '-' for stdin."
     )]
-    pub(super) files: Vec<String>,
+    pub(super) files: Vec<PathBuf>,
 }
 
 /// Parses exclude string

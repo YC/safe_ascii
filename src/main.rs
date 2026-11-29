@@ -62,8 +62,11 @@ fn main() -> Result<(), io::Error> {
             Err(err) => {
                 eprintln!(
                     "{}: {}: {}",
-                    env::args().next().expect("Cannot obtain executable name"),
-                    filename,
+                    env::args_os()
+                        .next()
+                        .expect("Cannot obtain executable name")
+                        .to_string_lossy(),
+                    filename.display(),
                     err
                 );
                 std::process::exit(1);

@@ -115,6 +115,74 @@ fn non_existent_file() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn non_utf8_filename() {
+    use std::{
+        ffi::OsString,
+        fs::OpenOptions,
+        os::unix::ffi::OsStringExt,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    // Create input file with a non-UTF-8 filename
+    let mut name = format!(
+        "safe-ascii-{}-{}-",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )
+    .into_bytes();
+    name.push(0xff);
+    let path = std::env::temp_dir().join(OsString::from_vec(name));
+
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .unwrap();
+    file.write_all(b"\0A").unwrap();
+    drop(file);
+
+    // Run the program with the non-UTF-8 filename as input
+    let result = Command::new(PROGRAM_PATH).arg(&path).output();
+    let output = result.unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"(NUL)A");
+
+    // Remove the file and check error reporting
+    std::fs::remove_file(&path).unwrap();
+    let output = Command::new(PROGRAM_PATH).arg(&path).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("No such file or directory"));
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_program_name_reports_file_error() {
+    use std::{
+        ffi::OsString,
+        os::unix::{ffi::OsStringExt, process::CommandExt},
+    };
+
+    let output = Command::new(PROGRAM_PATH)
+        .arg0(OsString::from_vec(b"safe-ascii-\xff".to_vec()))
+        .arg("non-exist.file")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("non-exist.file: No such file or directory")
+    );
+}
+
 #[test]
 fn empty_exclusion() {
     let output = run_with_input(&["-x", ""], &[0, 10, 32, 48]);
