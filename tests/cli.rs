@@ -1,16 +1,159 @@
-#![cfg(target_os = "linux")]
-
 use std::{
-    fs::OpenOptions,
     io::Write,
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
 };
 
+const PROGRAM_PATH: &str = env!("CARGO_BIN_EXE_safe-ascii");
+
+fn run_with_input(args: &[&str], input: &[u8]) -> Output {
+    let mut process = Command::new(PROGRAM_PATH)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    process.stdin.as_mut().unwrap().write_all(input).unwrap();
+    process.wait_with_output().unwrap()
+}
+
+// Compares output of stdin and file inputs
+#[test]
+fn stdin_direct() {
+    // safe-ascii -t 1000 ./safe-ascii
+    let file_output = Command::new(PROGRAM_PATH)
+        .args([PROGRAM_PATH, "-t", "1000"])
+        .output()
+        .unwrap();
+
+    // safe-ascii -t 1000 < ./safe-ascii
+    let file = std::fs::read(PROGRAM_PATH).unwrap();
+    // https://stackoverflow.com/a/49597789
+    let mut stdin_process = Command::new(PROGRAM_PATH)
+        .args(["-t", "1000"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdin = stdin_process.stdin.as_mut().unwrap();
+    stdin.write_all(&file[0..1000]).unwrap();
+    let stdin_output = stdin_process.wait_with_output().unwrap();
+
+    assert_eq!(0, file_output.status.code().unwrap());
+    assert_eq!(0, stdin_output.status.code().unwrap());
+    assert_eq!(&file_output.stdout, &stdin_output.stdout);
+}
+
+#[test]
+fn files_many() {
+    let file_output = Command::new(PROGRAM_PATH)
+        .args(["Cargo.toml"])
+        .output()
+        .unwrap();
+
+    let file_output_double = Command::new(PROGRAM_PATH)
+        .args(["Cargo.toml", "Cargo.toml", "Cargo.toml"])
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        file_output.stdout.len() * 3,
+        file_output_double.stdout.len()
+    );
+}
+
+#[test]
+fn truncation() {
+    let output = run_with_input(&["-t", "2"], &[0, 48, 48]);
+    assert_eq!(0, output.status.code().unwrap());
+    assert_eq!("(NUL)0", String::from_utf8(output.stdout).unwrap());
+}
+
+#[test]
+fn mode_escape() {
+    let output = run_with_input(&["-m", "escape"], &[0, 48]);
+    assert_eq!(0, output.status.code().unwrap());
+    assert_eq!("\\x00\\x30", String::from_utf8(output.stdout).unwrap());
+}
+
+#[test]
+fn mode_mnemonic() {
+    let output = run_with_input(&["-m", "mnemonic"], &[0, 48]);
+    assert_eq!(0, output.status.code().unwrap());
+    assert_eq!("(NUL)0", String::from_utf8(output.stdout).unwrap());
+}
+
+#[test]
+fn mode_suppress() {
+    let output = run_with_input(&["-m", "suppress"], &[0, 48]);
+    assert_eq!(0, output.status.code().unwrap());
+    assert_eq!("0", String::from_utf8(output.stdout).unwrap());
+}
+
+#[test]
+fn bad_suppression_list() {
+    let output = run_with_input(&["-x", "whatever"], &[]);
+
+    assert_eq!(1, output.status.code().unwrap());
+    assert_eq!("", String::from_utf8(output.stdout).unwrap());
+    assert_eq!(
+        "Error: Encountered unparsable value \"whatever\" in exclusion list\n",
+        String::from_utf8(output.stderr).unwrap()
+    );
+}
+
+#[test]
+fn non_existent_file() {
+    let output = run_with_input(&["non-exist.file"], &[]);
+
+    assert_eq!(1, output.status.code().unwrap());
+    assert_eq!("", String::from_utf8(output.stdout).unwrap());
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("non-exist.file: No such file or directory")
+    );
+}
+
+#[test]
+fn empty_exclusion() {
+    let output = run_with_input(&["-x", ""], &[0, 10, 32, 48]);
+    assert_eq!(0, output.status.code().unwrap());
+    assert_eq!("(NUL)(LF)(SP)0", String::from_utf8(output.stdout).unwrap());
+}
+
+#[test]
+fn single_exclusion() {
+    // Only newline (10) is excluded from conversion
+    let output = run_with_input(&["-x", "10"], &[0, 10, 32, 48]);
+    assert_eq!(0, output.status.code().unwrap());
+    assert_eq!("(NUL)\n(SP)0", String::from_utf8(output.stdout).unwrap());
+}
+
+#[test]
+fn truncation_spans_buffer_boundary() {
+    // Buffer size is 16KB (16384 bytes), truncate in the middle of second buffer
+    let output = run_with_input(&["-t", "17000", "-m", "escape"], &[b'A'; 20000]);
+    assert_eq!(0, output.status.code().unwrap());
+    // Each byte becomes \xNN (4 chars)
+    assert_eq!(output.stdout.len(), 17000 * 4);
+}
+
+#[test]
+fn empty_input() {
+    let output = run_with_input(&[], &[]);
+    assert_eq!(0, output.status.code().unwrap());
+    assert!(output.stdout.is_empty());
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn truncated_output_reports_flush_failure() {
+    use std::fs::OpenOptions;
+
     for input in [b"A".as_slice(), b"ABC".as_slice()] {
         let sink = OpenOptions::new().write(true).open("/dev/full").unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_safe-ascii"))
+        let mut child = Command::new(PROGRAM_PATH)
             .args(["-t", "1"])
             .stdin(Stdio::piped())
             .stdout(sink)
