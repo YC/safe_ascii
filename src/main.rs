@@ -170,18 +170,20 @@ fn process<R: Read>(
         if *truncate < 0 {
             // No truncate limit
             handle.write_all(converter.convert(&buf[..n]))?;
+            handle.flush()?;
         } else if *truncate > n as i128 {
             // Won't reach limit in this block
             handle.write_all(converter.convert(&buf[..n]))?;
             *truncate -= n as i128;
+            handle.flush()?;
         } else {
             // Will reach limit within this block
             #[allow(clippy::cast_sign_loss)]
             handle.write_all(converter.convert(&buf[..*truncate as usize]))?;
             *truncate = 0;
+            handle.flush()?;
             break;
         }
-        handle.flush()?;
     }
     Ok(())
 }
