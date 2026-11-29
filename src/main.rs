@@ -10,7 +10,7 @@ use safe_ascii::{AsciiMapping, map_suppress, map_to_escape, map_to_mnemonic};
 use std::{
     env,
     fs::File,
-    io::{self, BufReader, Read, Write},
+    io::{self, Read, Write},
     process,
 };
 
@@ -58,7 +58,7 @@ fn main() -> Result<(), io::Error> {
 
         let file = File::open(filename);
         match file {
-            Ok(file) => try_process(&mut BufReader::new(file), &mapping, &mut truncate)?,
+            Ok(mut file) => try_process(&mut file, &mapping, &mut truncate)?,
             Err(err) => {
                 eprintln!(
                     "{}: {}: {}",
@@ -104,8 +104,13 @@ fn process<R: Read>(
     let mut buf: [u8; BLOCK_SIZE] = [0; BLOCK_SIZE];
     let mut converter = BlockConverter::new(BLOCK_SIZE, mapping);
 
-    loop {
-        let n = reader.read(&mut buf[..])?;
+    while *truncate != 0 {
+        // Read up to min(remaining truncate limit, block size) bytes
+        // When truncate is negative, it is not parseable as usize
+        let read_len = usize::try_from(*truncate)
+            .unwrap_or(BLOCK_SIZE)
+            .min(BLOCK_SIZE);
+        let n = reader.read(&mut buf[..read_len])?;
         if n == 0 {
             break; // no more input
         }

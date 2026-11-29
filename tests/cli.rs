@@ -74,6 +74,33 @@ fn truncation() {
     assert_eq!("(NUL)0", String::from_utf8(output.stdout).unwrap());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn truncation_preserves_unread_file_stream() {
+    use std::{fs::File, io::Read, os::fd::OwnedFd};
+
+    let mut producer = Command::new(PROGRAM_PATH)
+        .arg("--version")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = File::from(OwnedFd::from(producer.stdout.take().unwrap()));
+    assert!(producer.wait().unwrap().success());
+
+    let output = Command::new(PROGRAM_PATH)
+        .args(["-t", "2", "/proc/self/fd/0"])
+        .stdin(input.try_clone().unwrap())
+        .output()
+        .unwrap();
+    let mut unread = Vec::new();
+    input.read_to_end(&mut unread).unwrap();
+
+    let input = format!("safe-ascii {}\n", env!("CARGO_PKG_VERSION"));
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, &input.as_bytes()[..2]);
+    assert_eq!(unread, &input.as_bytes()[2..]);
+}
+
 #[test]
 fn no_truncation_with_minus_one() {
     for option in ["-t", "--truncate"] {
