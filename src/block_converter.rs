@@ -22,7 +22,7 @@ impl BlockConverter {
         let mut mappings = [PaddedMapping::default(); 256];
         for byte in u8::MIN..=u8::MAX {
             // Convert the byte using the provided mapping
-            let mapped = mapping.convert_u8(byte).as_bytes();
+            let mapped = mapping.convert_u8(byte);
             assert!(
                 mapped.len() <= PADDED_MAPPING_WIDTH,
                 "Mapping for byte {byte} exceeds padded width"
@@ -78,7 +78,7 @@ mod tests {
 
             for block in [input.as_slice(), &[2, 1, 1], &[]] {
                 let expected = mapping.convert_u8_slice(block, block.len());
-                assert_eq!(converter.convert(block), expected.as_bytes());
+                assert_eq!(converter.convert(block), expected.as_ref());
             }
         }
     }

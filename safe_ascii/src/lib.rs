@@ -5,7 +5,7 @@
 /// (Subject to change)
 pub struct AsciiMapping {
     /// Mapping for each of the 256 possible u8 values.
-    mapping: [String; 256],
+    mapping: [Box<[u8]>; 256],
 }
 
 impl AsciiMapping {
@@ -18,13 +18,13 @@ impl AsciiMapping {
     /// ```
     #[must_use]
     pub fn new(map_fn: &dyn Fn(u8) -> String, exclusion_list: [bool; 256]) -> Self {
-        let mut result: [String; 256] = [(); 256].map(|()| String::default());
+        let mut result: [Box<[u8]>; 256] = std::array::from_fn(|_| Box::default());
 
         for i in 0u8..=255 {
             if exclusion_list[i as usize] {
-                result[i as usize] = (i as char).to_string();
+                result[i as usize] = Box::new([i]);
             } else {
-                result[i as usize] = map_fn(i);
+                result[i as usize] = map_fn(i).into_bytes().into_boxed_slice();
             }
         }
 
@@ -37,10 +37,10 @@ impl AsciiMapping {
     /// use safe_ascii::AsciiMapping;
     /// let mut exclude: [bool; 256] = [false; 256];
     /// let mapping = AsciiMapping::new(&safe_ascii::map_to_mnemonic, exclude);
-    /// assert_eq!(mapping.convert_u8(0), "(NUL)");
+    /// assert_eq!(mapping.convert_u8(0).as_ref(), b"(NUL)");
     /// ```
     #[must_use]
-    pub fn convert_u8(&self, input: u8) -> &str {
+    pub fn convert_u8(&self, input: u8) -> &Box<[u8]> {
         &self.mapping[input as usize]
     }
 
@@ -52,16 +52,15 @@ impl AsciiMapping {
     /// use safe_ascii::AsciiMapping;
     /// let mut exclude: [bool; 256] = [false; 256];
     /// let mapping = AsciiMapping::new(&safe_ascii::map_to_mnemonic, exclude);
-    /// assert_eq!(mapping.convert_u8_slice(&['h' as u8, ' ' as u8, 'i' as u8], 3), "h(SP)i");
+    /// assert_eq!(mapping.convert_u8_slice(&['h' as u8, ' ' as u8, 'i' as u8], 3).as_ref(), b"h(SP)i");
     /// ```
     #[must_use]
-    pub fn convert_u8_slice(&self, input: &[u8], size: usize) -> String {
+    pub fn convert_u8_slice(&self, input: &[u8], size: usize) -> Box<[u8]> {
         input
             .iter()
             .take(size)
-            .map(|c| self.mapping[*c as usize].as_ref())
-            .collect::<Vec<&str>>()
-            .join("")
+            .flat_map(|&byte| self.mapping[usize::from(byte)].iter().copied())
+            .collect()
     }
 }
 
@@ -175,10 +174,10 @@ fn test_generate_mapping() {
     exclusion_list[1] = false;
 
     let mapping = AsciiMapping::new(&map_to_mnemonic, exclusion_list);
-    assert_eq!(mapping.mapping[0], "\0");
-    assert_eq!(mapping.mapping[1], "(SOH)");
-    assert_eq!(mapping.mapping[48], "0");
-    assert_eq!(mapping.mapping[255], (255 as u8 as char).to_string());
+    assert_eq!(mapping.mapping[0].as_ref(), b"\0");
+    assert_eq!(mapping.mapping[1].as_ref(), b"(SOH)");
+    assert_eq!(mapping.mapping[48].as_ref(), b"0");
+    assert_eq!(mapping.mapping[255].as_ref(), &[255]);
 }
 
 #[test]
@@ -186,8 +185,27 @@ fn convert_u8_slice_clamps_size() {
     let mapping = AsciiMapping::new(&map_to_mnemonic, [false; 256]);
     let input = [0, b'A'];
 
-    assert_eq!(mapping.convert_u8_slice(&input, usize::MAX), "(NUL)A");
-    assert_eq!(mapping.convert_u8_slice(&[], 1), "");
-    assert_eq!(mapping.convert_u8_slice(&input, 1), "(NUL)");
-    assert_eq!(mapping.convert_u8_slice(&input, 0), "");
+    assert_eq!(
+        mapping.convert_u8_slice(&input, usize::MAX).as_ref(),
+        b"(NUL)A"
+    );
+    assert_eq!(mapping.convert_u8_slice(&[], 1).as_ref(), b"");
+    assert_eq!(mapping.convert_u8_slice(&input, 1).as_ref(), b"(NUL)");
+    assert_eq!(mapping.convert_u8_slice(&input, 0).as_ref(), b"");
+}
+
+#[test]
+fn convert_u8_slice_preserves_excluded_non_ascii_bytes() {
+    let mut exclusion_list = [false; 256];
+    for byte in [0x80, 0xa9, 0xc3, 0xff] {
+        exclusion_list[byte] = true;
+    }
+
+    let mapping = AsciiMapping::new(&map_to_mnemonic, exclusion_list);
+    assert_eq!(
+        mapping
+            .convert_u8_slice(&[0xc3, 0xa9, 0x80, 0xff, 0], 5)
+            .as_ref(),
+        b"\xc3\xa9\x80\xff(NUL)"
+    );
 }
