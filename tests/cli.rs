@@ -84,6 +84,21 @@ fn no_truncation_with_minus_one() {
 }
 
 #[test]
+fn rejects_truncation_below_minus_one() {
+    let minimum = i128::MIN.to_string();
+    for (option, value) in [("-t", "-2"), ("--truncate", minimum.as_str())] {
+        let output = run_with_input(&[option, value], &[]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{option} {value}: {stderr}");
+        assert!(output.stdout.is_empty(), "{option} {value}");
+        assert!(
+            stderr.contains("must be -1 or a non-negative integer"),
+            "{option} {value}: {stderr}"
+        );
+    }
+}
+
+#[test]
 fn mode_escape() {
     let output = run_with_input(&["-m", "escape"], &[0, 48]);
     assert_eq!(0, output.status.code().unwrap());

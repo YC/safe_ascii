@@ -36,6 +36,7 @@ pub(super) struct Args {
         long_help = "Length (bytes) to truncate at, -1 represents no truncation.",
         num_args(1),
         allow_negative_numbers = true,
+        value_parser = parse_truncate,
         default_value_t = -1
     )]
     pub(super) truncate: i128,
@@ -62,6 +63,15 @@ pub(super) struct Args {
 Use '-' for stdin."
     )]
     pub(super) files: Vec<PathBuf>,
+}
+
+fn parse_truncate(input: &str) -> Result<i128, String> {
+    let value = input.parse::<i128>().map_err(|error| error.to_string())?;
+    if value < -1 {
+        Err("must be -1 or a non-negative integer".to_owned())
+    } else {
+        Ok(value)
+    }
 }
 
 /// Parses exclude string
