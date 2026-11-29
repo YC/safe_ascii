@@ -1,80 +1,20 @@
 #![warn(clippy::pedantic)]
 
 mod block_converter;
+mod cli;
 
 use block_converter::BlockConverter;
 use clap::Parser;
+use cli::{Args, Mode, parse_exclude};
 use safe_ascii::{AsciiMapping, map_suppress, map_to_escape, map_to_mnemonic};
 use std::{
-    env, error,
+    env,
     fs::File,
     io::{self, BufReader, Read, Write},
     process,
 };
 
 const BLOCK_SIZE: usize = 16 * 1024;
-
-/// Mode of conversion/suppression.
-#[derive(clap::ValueEnum, Clone)]
-enum Mode {
-    /// Abbreviation, e.g. (NUL), (SP), (LF)
-    Mnemonic,
-    /// Hex sequence, e.g. \x00, \x20, \x0a
-    Escape,
-    /// Suppress non-printable characters
-    Suppress,
-}
-
-/// CLI Definition for clap
-#[derive(Parser)]
-#[command(author, version, about)]
-struct Args {
-    /// Mode
-    #[arg(
-        value_enum,
-        short = 'm',
-        long = "mode",
-        value_name = "mnemonic|escape|suppress",
-        default_value = "mnemonic",
-        num_args(1),
-        long_help = "Mode of character conversion/suppression."
-    )]
-    mode: Mode,
-
-    /// Truncate
-    #[arg(
-        short = 't',
-        long = "truncate",
-        value_name = "truncate-length",
-        long_help = "Length (bytes) to truncate at, -1 represents no truncation.",
-        num_args(1),
-        default_value_t = -1
-    )]
-    truncate: i128,
-
-    /// Exclude
-    #[arg(
-        short = 'x',
-        long = "exclude",
-        value_name = "exclude-characters",
-        value_delimiter = ',',
-        long_help = "Comma-delimited decimal values of non-printable characters to print (empty string for none).
-(9 is HT (tab), 10 is NL (newline), 13 is CR (carriage return), 32 is SP (space))",
-        num_args(1),
-        required = false,
-        default_value = "10,32"
-    )]
-    exclude: Vec<String>,
-
-    /// Files
-    #[arg(
-        value_name = "files",
-        num_args(0..),
-        long_help = "A list of files to process.
-Use '-' for stdin."
-    )]
-    files: Vec<String>,
-}
 
 fn main() -> Result<(), io::Error> {
     let args = Args::parse();
@@ -187,32 +127,3 @@ fn process<R: Read>(
     }
     Ok(())
 }
-
-/// Parses exclude string
-fn parse_exclude(exclusions: Vec<String>) -> Result<[bool; 256], Box<dyn error::Error>> {
-    // Initialize to false
-    let mut exclude: [bool; 256] = [false; 256];
-
-    // Don't print any non-printable characters
-    if let [s] = exclusions.as_slice()
-        && s.is_empty()
-    {
-        return Ok(exclude);
-    }
-
-    // Split by comma, parse into int, set index of exclude array
-    for exclusion in exclusions {
-        if let Ok(i) = str::parse::<u8>(&exclusion) {
-            exclude[i as usize] = true;
-        } else {
-            Err(format!(
-                "Error: Encountered unparsable value \"{exclusion}\" in exclusion list"
-            ))?;
-        }
-    }
-    Ok(exclude)
-}
-
-#[cfg(test)]
-#[path = "../tests/unit/verify_cli.rs"]
-mod verify_cli;
