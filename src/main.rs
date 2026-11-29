@@ -114,10 +114,12 @@ fn process<R: Read, W: Write>(
         let read_len = usize::try_from(*truncate)
             .unwrap_or(BLOCK_SIZE)
             .min(BLOCK_SIZE);
-        let n = reader.read(&mut buf[..read_len])?;
-        if n == 0 {
-            break; // no more input
-        }
+        let n = match reader.read(&mut buf[..read_len]) {
+            Ok(0) => break, // no more input
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
 
         if *truncate < 0 {
             // No truncate limit
@@ -139,3 +141,7 @@ fn process<R: Read, W: Write>(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/verify_process.rs"]
+mod verify_process;
